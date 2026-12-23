@@ -14,19 +14,19 @@ phases, and bookkeeping.
 
 This is **not** an online matchmaking, real-time action, or 3D game.
 
-## Current status: Sprint 1 — Foundation
+## Current status: Sprint 2 — Splash, home & visual identity
 
-Sprint 1 is project setup and architecture only:
-
-- Flutter project scaffolded for Android and iOS
-- Dark gothic theme tokens (black `#000000`, background `#080808`, crimson
-  `#F20D24`, dark red `#720010`, white `#FFFFFF`) with serif headings
-- Clearly-labelled foundation screen (no fake buttons, no gameplay yet)
-- Pure domain vocabulary: `PlayerRole`, `GamePhase`
+- Sprint 1: Flutter project (Android/iOS), architecture, domain vocabulary
+  (`PlayerRole`, `GamePhase`), theme tokens — black `#000000`, background
+  `#080808`, crimson `#F20D24`, dark red `#720010`, white `#FFFFFF`
+- Sprint 2: animated splash screen, home screen, reusable vintage frame /
+  emblem / menu-button widgets, and a working "How to Play" rules screen
+- Create Game / Join Game are visibly disabled with a "Sprint 3" badge and
+  Settings with a "Later" badge — no fake buttons
 - Architecture documented in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
 - Unit and widget tests
 
-Nothing from Sprint 2 onward is implemented yet. Each sprint is built only
+Nothing from Sprint 3 onward is implemented yet. Each sprint is built only
 after approval of the previous one, and the app stays runnable after every
 sprint.
 
@@ -46,18 +46,21 @@ flutter analyze
 flutter test
 ```
 
-## Sprint 1 test checklist
+## Sprint 2 test checklist
 
 - [ ] `flutter pub get` completes without errors
 - [ ] `flutter analyze` reports no issues
 - [ ] `flutter test` passes (domain + widget tests)
-- [ ] App launches to the dark “MAFIA / Sprint 1 — Foundation” screen
-- [ ] No buttons or controls pretend to start/join a game yet
+- [ ] App opens on the MAFIA splash screen, then continues to home
+      (tapping the splash skips it)
+- [ ] Home shows Create/Join disabled with "Sprint 3" badges
+- [ ] "How to Play" opens the rules and back navigation works
+- [ ] Layout looks right on a real Android phone (portrait)
 
 ## Sprint roadmap
 
-1. **Project setup, Flutter foundation and architecture** ← current
-2. Splash screen, home screen and visual identity
+1. Project setup, Flutter foundation and architecture ✅
+2. **Splash screen, home screen and visual identity** ← current
 3. Local room creation and joining
 4. Lobby, player management and readiness
 5. Role distribution and private role reveal
@@ -67,16 +70,16 @@ flutter test
 9. Local networking reliability, reconnection and host recovery
 10. Voice announcements, sound, polish and testing
 
-## Known limitations (Sprint 1)
+## Known limitations (Sprint 2)
 
 - No gameplay, rooms, networking, or persistence yet — by design.
-- Serif headings use the platform fallback font; a bundled display font and
-  decorative vintage borders come with the Sprint 2 visual identity.
-- Launcher icons are placeholders: a simple vector diamond on Android and
-  empty icon slots on iOS. Real MAFIA icon artwork comes with Sprint 2
-  branding.
-- The reference image for the visual identity still needs to be added to
-  the repo so Sprint 2 can match it exactly.
+- Serif headings use the platform fallback font; a bundled display font
+  can replace it in a later polish pass.
+- Launcher icons are still placeholders: a simple vector diamond on
+  Android and empty icon slots on iOS.
+- The visual identity was built from the written spec (palette, gothic
+  vintage style) because the reference image has not been added to the
+  repo yet; send it and the identity can be matched more closely.
 - Local-network discovery (mDNS/Bonjour, iOS local-network permission,
   hotspot behaviour) is the riskiest unknown and must be proven with two
   real phones early in Sprint 3, with a QR/manual-IP fallback if needed.
