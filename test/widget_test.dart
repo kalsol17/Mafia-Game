@@ -23,9 +23,7 @@ void main() {
     expect(find.text('HOW TO PLAY'), findsOneWidget);
   });
 
-  testWidgets('create and join are enabled, settings is not', (
-    WidgetTester tester,
-  ) async {
+  testWidgets('all home menu buttons are enabled', (WidgetTester tester) async {
     await tester.pumpWidget(const MaterialApp(home: HomeScreen()));
 
     final buttons = tester
@@ -37,7 +35,7 @@ void main() {
     expect(buttons[1].onPressed, isNotNull);
     expect(buttons[2].onPressed, isNotNull);
     expect(buttons[3].onPressed, isNotNull);
-    expect(buttons[4].onPressed, isNull);
+    expect(buttons[4].onPressed, isNotNull);
   });
 
   testWidgets('create game opens the create room screen', (

@@ -1,6 +1,9 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../core/app_settings.dart';
 
 import '../core/theme/app_colors.dart';
 import '../networking/room_client.dart';
@@ -31,6 +34,7 @@ class _JoinRoomScreenState extends State<JoinRoomScreen> {
   List<DiscoveredRoom> _discovered = const [];
   StreamSubscription<List<RoomPlayer>>? _playersSub;
   StreamSubscription<String>? _statusSub;
+  bool _wasMyTurn = false;
   String? _error;
   String? _status;
   bool _busy = false;
@@ -108,7 +112,13 @@ class _JoinRoomScreenState extends State<JoinRoomScreen> {
       _players = client.players;
       _busy = false;
     });
+    await AppSettings.instance.load();
     _playersSub = client.playersStream.listen((players) {
+      final myTurn = client.mustAct || client.canVote;
+      if (myTurn && !_wasMyTurn && AppSettings.instance.haptics) {
+        HapticFeedback.mediumImpact();
+      }
+      _wasMyTurn = myTurn;
       if (mounted) setState(() => _players = players);
     });
     _statusSub = client.statusStream.listen((status) {

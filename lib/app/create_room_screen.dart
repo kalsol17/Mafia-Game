@@ -1,7 +1,10 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../core/app_settings.dart';
 
 import '../core/theme/app_colors.dart';
 import '../networking/host_room_server.dart';
@@ -33,6 +36,8 @@ class _CreateRoomScreenState extends State<CreateRoomScreen> {
   List<String> _addresses = const [];
   List<RoomPlayer> _players = const [];
   StreamSubscription<List<RoomPlayer>>? _subscription;
+  final _announcer = Announcer();
+  bool _wasHostTurn = false;
   String? _error;
   bool _starting = false;
 
@@ -82,7 +87,15 @@ class _CreateRoomScreenState extends State<CreateRoomScreen> {
       _players = server.players;
       _starting = false;
     });
+    await AppSettings.instance.load();
     _subscription = server.playersStream.listen((players) {
+      // Host phone narrates public announcements aloud.
+      _announcer.announce(server.announcement);
+      final hostTurn = server.hostMustAct || server.hostCanVote;
+      if (hostTurn && !_wasHostTurn && AppSettings.instance.haptics) {
+        HapticFeedback.mediumImpact();
+      }
+      _wasHostTurn = hostTurn;
       if (mounted) setState(() => _players = players);
     });
   }

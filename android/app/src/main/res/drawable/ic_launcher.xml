@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Sprint 1 placeholder launcher icon: crimson diamond on black.
-     Replaced by real MAFIA branding in Sprint 2. -->
+<!-- MAFIA launcher icon: crimson diamond frame with an M on black. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
@@ -10,9 +9,17 @@
         android:fillColor="#080808"
         android:pathData="M0,0h108v108h-108z" />
     <path
-        android:fillColor="#F20D24"
-        android:pathData="M54,18 L90,54 L54,90 L18,54 Z" />
+        android:strokeColor="#F20D24"
+        android:strokeWidth="2.5"
+        android:fillColor="#00000000"
+        android:pathData="M54,10 L98,54 L54,98 L10,54 Z" />
     <path
-        android:fillColor="#080808"
-        android:pathData="M54,34 L74,54 L54,74 L34,54 Z" />
+        android:strokeColor="#720010"
+        android:strokeWidth="1.5"
+        android:fillColor="#00000000"
+        android:pathData="M54,18 L90,54 L54,90 L18,54 Z" />
+    <!-- Letter M -->
+    <path
+        android:fillColor="#F20D24"
+        android:pathData="M38,72 L38,36 L46,36 L54,52 L62,36 L70,36 L70,72 L62,72 L62,50 L54,64 L46,50 L46,72 Z" />
 </vector>

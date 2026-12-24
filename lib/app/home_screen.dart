@@ -5,12 +5,12 @@ import 'create_room_screen.dart';
 import 'join_room_screen.dart';
 import 'pass_phone_screen.dart';
 import 'rules_screen.dart';
+import 'settings_screen.dart';
 import 'widgets/mafia_emblem.dart';
 import 'widgets/menu_button.dart';
 import 'widgets/vintage_frame.dart';
 
-/// Home screen. Create/Join open the Sprint 3 local-room flows;
-/// Settings arrives in a later sprint and stays visibly disabled.
+/// Home screen with all game modes and settings.
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
 
@@ -99,17 +99,22 @@ class HomeScreen extends StatelessWidget {
                             },
                           ),
                           const SizedBox(height: 14),
-                          const MenuButton(
+                          MenuButton(
                             label: 'Settings',
-                            badge: 'LATER',
-                            onPressed: null,
+                            onPressed: () {
+                              Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => const SettingsScreen(),
+                                ),
+                              );
+                            },
                           ),
                         ],
                       ),
                     ),
                     const SizedBox(height: 20),
                     Text(
-                      'Sprint 5 — roles & reveal',
+                      'Trust no one.',
                       style: textTheme.bodySmall?.copyWith(
                         color: AppColors.white.withValues(alpha: 0.45),
                         letterSpacing: 1.2,
