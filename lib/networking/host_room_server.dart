@@ -540,7 +540,7 @@ class HostRoomServer {
       _discovery = await RawDatagramSocket.bind(
         InternetAddress.anyIPv4,
         RoomProtocol.discoveryPort,
-      );
+      ).timeout(const Duration(seconds: 3));
       _discovery!.listen((event) {
         if (event != RawSocketEvent.read) return;
         final datagram = _discovery!.receive();
@@ -557,7 +557,7 @@ class HostRoomServer {
         );
         _discovery!.send(reply, datagram.address, datagram.port);
       });
-    } on SocketException {
+    } catch (_) {
       // Discovery is best-effort; manual IP + code always remains.
       _discovery = null;
     }

@@ -76,17 +76,24 @@ class _CreateRoomScreenState extends State<CreateRoomScreen> {
       });
       return;
     }
-    final addresses = await localIpv4Addresses();
     if (!mounted) {
       await server.stop();
       return;
     }
+    // Show the room immediately; IP addresses load in the background
+    // (listing network interfaces can be slow on some phones).
     setState(() {
       _server = server;
-      _addresses = addresses;
       _players = server.players;
       _starting = false;
     });
+    localIpv4Addresses()
+        .timeout(const Duration(seconds: 5), onTimeout: () => const [])
+        .then((addresses) {
+          if (mounted && _server == server) {
+            setState(() => _addresses = addresses);
+          }
+        });
     await AppSettings.instance.load();
     _subscription = server.playersStream.listen((players) {
       // Host phone narrates public announcements aloud.
