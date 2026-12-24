@@ -8,6 +8,7 @@ import '../networking/host_room_server.dart';
 import '../networking/room_protocol.dart';
 import 'widgets/lobby_widgets.dart';
 import 'widgets/menu_button.dart';
+import 'widgets/game_over_panel.dart';
 import 'widgets/night_panel.dart';
 import 'widgets/voting_panel.dart';
 import 'widgets/role_card.dart';
@@ -308,6 +309,23 @@ class _CreateRoomScreenState extends State<CreateRoomScreen> {
                             setState(() => _error = error);
                           },
                         ),
+                      ],
+                      if (server.isGameOver) ...[
+                        const SizedBox(height: 16),
+                        GameOverPanel(
+                          winner: server.winner?.name,
+                          revealedRoles: server.revealedRolesByName,
+                          isHost: true,
+                          onPlayAgain: () =>
+                              setState(() => server.resetToLobby()),
+                        ),
+                      ] else if (server.isStarted &&
+                          !_players
+                              .where((p) => p.id == 'host')
+                              .first
+                              .isAlive) ...[
+                        const SizedBox(height: 16),
+                        const SpectatorBanner(),
                       ],
                       const SizedBox(height: 16),
                       MenuButton(label: 'Close Room', onPressed: _stopRoom),

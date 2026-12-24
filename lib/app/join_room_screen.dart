@@ -7,6 +7,7 @@ import '../networking/room_client.dart';
 import '../networking/room_protocol.dart';
 import 'widgets/lobby_widgets.dart';
 import 'widgets/menu_button.dart';
+import 'widgets/game_over_panel.dart';
 import 'widgets/night_panel.dart';
 import 'widgets/voting_panel.dart';
 import 'widgets/role_card.dart';
@@ -317,6 +318,16 @@ class _JoinRoomScreenState extends State<JoinRoomScreen> {
                           onVote: (targetId) =>
                               setState(() => client.sendVote(targetId)),
                         ),
+                      ],
+                      if (client.isGameOver) ...[
+                        const SizedBox(height: 16),
+                        GameOverPanel(
+                          winner: client.winner,
+                          revealedRoles: client.revealedRoles,
+                        ),
+                      ] else if (client.gameStarted && !client.amAlive) ...[
+                        const SizedBox(height: 16),
+                        const SpectatorBanner(),
                       ],
                       const SizedBox(height: 12),
                       MenuButton(label: 'Leave Room', onPressed: _leave),

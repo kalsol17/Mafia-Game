@@ -5,6 +5,7 @@ import 'dart:io';
 import '../domain/game_config.dart';
 import '../domain/night_resolution.dart';
 import '../domain/voting.dart';
+import '../domain/win_condition.dart';
 import '../domain/player_role.dart';
 import '../domain/role_assignment.dart';
 import 'room_protocol.dart';
@@ -203,6 +204,7 @@ class HostRoomServer {
   void _finishDay() {
     _votingOpen = false;
     _dayResolved = true;
+    if (_checkGameOver()) return;
     _announcement = '$_voteOutcomeText Night falls soon.';
     _broadcastLobby();
   }
@@ -214,6 +216,57 @@ class HostRoomServer {
     _voteOutcomeText = null;
     _lastVoteCounts = const {};
     _beginNight();
+    return true;
+  }
+
+  // --- Game over (Sprint 8) ---
+  Winner? _winner;
+  Winner? get winner => _winner;
+  bool get isGameOver => _phase == 'game_over';
+
+  /// All roles by player name — only revealed once the game is over.
+  Map<String, String> get revealedRolesByName => isGameOver
+      ? {
+          for (final player in players)
+            player.name: _roles[player.id]?.label ?? 'Villager',
+        }
+      : const {};
+
+  bool _checkGameOver() {
+    final winner = checkWinner(
+      roles: _roles,
+      alivePlayerIds: players.where((p) => p.isAlive).map((p) => p.id).toSet(),
+    );
+    if (winner == null) return false;
+    _winner = winner;
+    _phase = 'game_over';
+    _nightStep = null;
+    _votingOpen = false;
+    _announcement = winner == Winner.town
+        ? 'The town wins! Every Mafia member has been eliminated.'
+        : 'The Mafia wins! They now control the town.';
+    _broadcastLobby();
+    return true;
+  }
+
+  /// Host-only: reset to the lobby for another game with the same room.
+  bool resetToLobby() {
+    if (!isGameOver) return false;
+    _started = false;
+    _phase = 'lobby';
+    _winner = null;
+    _roles = const {};
+    _nightNumber = 0;
+    _announcement = '';
+    _nightOutcomeText = null;
+    _voteOutcomeText = null;
+    _dayResolved = false;
+    _votingOpen = false;
+    _host = _host.copyWith(isAlive: true, isReady: false);
+    for (final entry in _clients.entries) {
+      _clients[entry.key] = entry.value.copyWith(isAlive: true, isReady: false);
+    }
+    _broadcastLobby();
     return true;
   }
 
@@ -429,7 +482,9 @@ class HostRoomServer {
         }
       }
     }
-    _broadcastLobby();
+    if (!_checkGameOver()) {
+      _broadcastLobby();
+    }
   }
 
   void _markEliminated(String playerId) {
@@ -651,6 +706,8 @@ class HostRoomServer {
       'publicVotes': publicVotesByName,
       'voteCounts': visibleVoteCountsByName,
       'votingMode': _config.votingMode.name,
+      'winner': _winner?.name,
+      'revealedRoles': revealedRolesByName,
     });
     for (final socket in _clients.keys.toList()) {
       try {

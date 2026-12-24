@@ -33,7 +33,14 @@ class RoomClient {
   String? detectiveResult;
   Map<String, String> mafiaChoices = const {};
 
+  String? winner;
+  Map<String, String> revealedRoles = const {};
+  bool get isGameOver => phase == 'game_over';
+  bool get amAlive =>
+      players.where((p) => p.id == playerId).firstOrNull?.isAlive ?? true;
+
   bool get mustAct =>
+      amAlive &&
       phase == 'night' &&
       ((nightStep == 'mafia' && role == PlayerRole.mafia) ||
           (nightStep == 'doctor' && role == PlayerRole.doctor) ||
@@ -143,6 +150,16 @@ class RoomClient {
                 voteCounts = (message['voteCounts'] as Map? ?? const {}).map(
                   (k, v) => MapEntry('$k', (v as num).toInt()),
                 );
+                winner = message['winner'] as String?;
+                revealedRoles = (message['revealedRoles'] as Map? ?? const {})
+                    .map((k, v) => MapEntry('$k', '$v'));
+                if (phase == 'lobby') {
+                  role = null;
+                  teammates = const [];
+                  detectiveResult = null;
+                  mafiaChoices = const {};
+                  myVote = null;
+                }
                 _playersController.add(players);
               case 'mafia_choices':
                 mafiaChoices = (message['choices'] as Map? ?? const {}).map(

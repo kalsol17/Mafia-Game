@@ -89,7 +89,7 @@ void main() {
       expect(server.phase, 'day');
     }
 
-    test('town votes out the Mafia, then night 2 begins', () async {
+    test('town votes out the Mafia and wins the game', () async {
       await playNightToDay();
       expect(server.startVoting(), isTrue);
 
@@ -109,15 +109,12 @@ void main() {
         client.sendVote(client.playerId == mafiaId ? abstainVote : mafiaId);
       }
       await server.playersStream
-          .firstWhere((_) => server.dayResolved)
+          .firstWhere((_) => server.isGameOver)
           .timeout(const Duration(seconds: 5));
       expect(server.voteOutcomeText, contains('voted out'));
       final mafiaPlayer = server.players.firstWhere((p) => p.id == mafiaId);
       expect(mafiaPlayer.isAlive, isFalse);
-
-      expect(server.beginNextNight(), isTrue);
-      expect(server.phase, 'night');
-      expect(server.nightNumber, 2);
+      expect(server.announcement, contains('town wins'));
     });
 
     test('secret votes stay hidden until resolution', () async {
