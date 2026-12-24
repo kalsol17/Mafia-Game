@@ -4,6 +4,7 @@ import 'dart:io';
 
 import '../domain/game_config.dart';
 import '../domain/night_resolution.dart';
+import '../domain/voting.dart';
 import '../domain/player_role.dart';
 import '../domain/role_assignment.dart';
 import 'room_protocol.dart';
@@ -62,6 +63,159 @@ class HostRoomServer {
   String? _detectiveTarget;
   bool? _hostDetectiveResult;
   bool? get hostDetectiveResult => _hostDetectiveResult;
+
+  // --- Day voting (Sprint 7) ---
+  bool _votingOpen = false;
+  bool get votingOpen => _votingOpen;
+  final Map<String, String> _votes = {};
+  List<String>? _candidates; // null = every living player
+  List<String> get candidateIds =>
+      _candidates ?? players.where((p) => p.isAlive).map((p) => p.id).toList();
+  int _voteRound = 0;
+  bool _dayResolved = false;
+  bool get dayResolved => _dayResolved;
+  Map<String, int> _lastVoteCounts = const {};
+  String? _voteOutcomeText;
+  String? get voteOutcomeText => _voteOutcomeText;
+
+  int get votedCount => _votes.length;
+  int get aliveCount => players.where((p) => p.isAlive).length;
+
+  /// Who may vote this round (sudden death: tied players sit out).
+  List<String> get eligibleVoterIds {
+    final alive = players.where((p) => p.isAlive).map((p) => p.id);
+    if (_voteRound > 1 &&
+        _config.tieRule == TieRule.suddenDeath &&
+        _candidates != null) {
+      return alive.where((id) => !_candidates!.contains(id)).toList();
+    }
+    return alive.toList();
+  }
+
+  bool get hostCanVote =>
+      _votingOpen &&
+      eligibleVoterIds.contains('host') &&
+      !_votes.containsKey('host');
+
+  /// Public vote detail, only in public mode or after resolution.
+  Map<String, String> get publicVotesByName {
+    if (_config.votingMode != VotingMode.public && !_dayResolved) {
+      return const {};
+    }
+    return {
+      for (final entry in _votes.entries)
+        _nameOf(entry.key): entry.value == abstainVote
+            ? 'abstained'
+            : _nameOf(entry.value),
+    };
+  }
+
+  Map<String, int> get visibleVoteCountsByName {
+    final source = _dayResolved
+        ? _lastVoteCounts
+        : (_config.votingMode == VotingMode.public
+              ? tallyVotes(_votes).counts
+              : const <String, int>{});
+    return {for (final e in source.entries) _nameOf(e.key): e.value};
+  }
+
+  /// Host-only: open voting after discussion.
+  bool startVoting() {
+    if (_phase != 'day' || _votingOpen || _dayResolved) return false;
+    _votingOpen = true;
+    _voteRound = 1;
+    _votes.clear();
+    _candidates = null;
+    _announcement =
+        'Discussion over. Vote for who to eliminate'
+        '${_config.votingMode == VotingMode.secret ? ' — votes are secret' : ''}.';
+    _broadcastLobby();
+    return true;
+  }
+
+  String? submitHostVote(String targetId) => _submitVote('host', targetId);
+
+  String? _submitVote(String voterId, String targetId) {
+    if (!_votingOpen) return 'Voting is not open.';
+    if (!eligibleVoterIds.contains(voterId)) {
+      return 'You cannot vote in this round.';
+    }
+    if (targetId != abstainVote) {
+      if (!candidateIds.contains(targetId)) {
+        return 'Choose one of the candidates.';
+      }
+      if (targetId == voterId) return 'You cannot vote for yourself.';
+    }
+    _votes[voterId] = targetId;
+    if (_votes.length >= eligibleVoterIds.length) {
+      _resolveVote();
+    } else {
+      _broadcastLobby();
+    }
+    return null;
+  }
+
+  void _resolveVote() {
+    final result = tallyVotes(_votes);
+    _lastVoteCounts = result.counts;
+    if (result.eliminatedPlayerId != null) {
+      final id = result.eliminatedPlayerId!;
+      _markEliminated(id);
+      _voteOutcomeText = '${_nameOf(id)} was voted out.';
+      _finishDay();
+      return;
+    }
+    if (!result.isTie) {
+      _voteOutcomeText = 'Everyone abstained. Nobody was eliminated.';
+      _finishDay();
+      return;
+    }
+    final tiedNames = result.tiedPlayerIds.map(_nameOf).join(' and ');
+    switch (_config.tieRule) {
+      case TieRule.noElimination:
+        _voteOutcomeText = 'Tie between $tiedNames. Nobody was eliminated.';
+        _finishDay();
+      case TieRule.revote:
+        if (_voteRound >= 2) {
+          _voteOutcomeText =
+              'Revote tied again between $tiedNames. '
+              'Nobody was eliminated.';
+          _finishDay();
+        } else {
+          _voteRound = 2;
+          _candidates = result.tiedPlayerIds;
+          _votes.clear();
+          _announcement =
+              'Tie between $tiedNames. Revote — choose between them.';
+          _broadcastLobby();
+        }
+      case TieRule.suddenDeath:
+        _voteRound++;
+        _candidates = result.tiedPlayerIds;
+        _votes.clear();
+        _announcement =
+            'Tie between $tiedNames. Sudden death — everyone else '
+            'votes again, now.';
+        _broadcastLobby();
+    }
+  }
+
+  void _finishDay() {
+    _votingOpen = false;
+    _dayResolved = true;
+    _announcement = '$_voteOutcomeText Night falls soon.';
+    _broadcastLobby();
+  }
+
+  /// Host-only: begin the next night after a resolved day.
+  bool beginNextNight() {
+    if (_phase != 'day' || !_dayResolved) return false;
+    _dayResolved = false;
+    _voteOutcomeText = null;
+    _lastVoteCounts = const {};
+    _beginNight();
+    return true;
+  }
 
   /// Mafia choices visible to Mafia players only (player name -> target).
   Map<String, String> get mafiaChoicesByName => {
@@ -230,6 +384,11 @@ class HostRoomServer {
     );
     _phase = 'day';
     _nightStep = null;
+    _votingOpen = false;
+    _dayResolved = false;
+    _votes.clear();
+    _candidates = null;
+    _voteRound = 0;
     final eliminatedId = outcome.eliminatedPlayerId;
     if (eliminatedId != null) {
       _markEliminated(eliminatedId);
@@ -244,7 +403,7 @@ class HostRoomServer {
     }
     _announcement =
         'Everyone, wake up. $_nightOutcomeText '
-        'Discuss, then vote (voting arrives in Sprint 7).';
+        'Discuss, then the host opens voting.';
     // Private Detective result.
     if (_detectiveTarget != null && outcome.detectiveTargetIsMafia != null) {
       final detective = players
@@ -367,6 +526,22 @@ class HostRoomServer {
                   );
                 }
               }
+            } else if (message['type'] == 'vote') {
+              final current = _clients[socket];
+              if (current != null) {
+                final error = _submitVote(
+                  current.id,
+                  (message['targetId'] as String?) ?? '',
+                );
+                if (error != null) {
+                  socket.write(
+                    RoomProtocol.encode({
+                      'type': 'action_error',
+                      'message': error,
+                    }),
+                  );
+                }
+              }
             } else if (message['type'] == 'ready') {
               final current = _clients[socket];
               if (current != null) {
@@ -467,6 +642,15 @@ class HostRoomServer {
       'nightNumber': _nightNumber,
       'announcement': _announcement,
       'nightOutcome': _nightOutcomeText,
+      'votingOpen': _votingOpen,
+      'dayResolved': _dayResolved,
+      'candidateIds': candidateIds,
+      'eligibleVoterIds': eligibleVoterIds,
+      'votedCount': votedCount,
+      'voteOutcome': _voteOutcomeText,
+      'publicVotes': publicVotesByName,
+      'voteCounts': visibleVoteCountsByName,
+      'votingMode': _config.votingMode.name,
     });
     for (final socket in _clients.keys.toList()) {
       try {

@@ -8,6 +8,7 @@ import '../networking/room_protocol.dart';
 import 'widgets/lobby_widgets.dart';
 import 'widgets/menu_button.dart';
 import 'widgets/night_panel.dart';
+import 'widgets/voting_panel.dart';
 import 'widgets/role_card.dart';
 import 'widgets/room_widgets.dart';
 import 'widgets/vintage_frame.dart';
@@ -297,6 +298,24 @@ class _JoinRoomScreenState extends State<JoinRoomScreen> {
                           mafiaChoices: client.mafiaChoices,
                           detectiveResult: client.detectiveResult,
                           onAction: client.sendNightAction,
+                        ),
+                      ],
+                      if (client.gameStarted && client.phase == 'day') ...[
+                        const SizedBox(height: 16),
+                        VotingPanel(
+                          players: _players,
+                          myPlayerId: client.playerId,
+                          votingOpen: client.votingOpen,
+                          dayResolved: client.dayResolved,
+                          candidateIds: client.candidateIds,
+                          canVote: client.canVote,
+                          votedCount: client.votedCount,
+                          eligibleCount: client.eligibleVoterIds.length,
+                          publicVotes: client.publicVotes,
+                          voteCounts: client.voteCounts,
+                          voteOutcome: client.voteOutcome,
+                          onVote: (targetId) =>
+                              setState(() => client.sendVote(targetId)),
                         ),
                       ],
                       const SizedBox(height: 12),

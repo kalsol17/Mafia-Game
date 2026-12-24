@@ -39,6 +39,28 @@ class RoomClient {
           (nightStep == 'doctor' && role == PlayerRole.doctor) ||
           (nightStep == 'detective' && role == PlayerRole.detective));
 
+  // Day voting state (Sprint 7).
+  bool votingOpen = false;
+  bool dayResolved = false;
+  List<String> candidateIds = const [];
+  List<String> eligibleVoterIds = const [];
+  int votedCount = 0;
+  String? voteOutcome;
+  Map<String, String> publicVotes = const {};
+  Map<String, int> voteCounts = const {};
+  String? myVote;
+
+  bool get canVote =>
+      votingOpen &&
+      playerId != null &&
+      eligibleVoterIds.contains(playerId) &&
+      myVote == null;
+
+  void sendVote(String targetId) {
+    myVote = targetId;
+    _socket?.write(RoomProtocol.encode({'type': 'vote', 'targetId': targetId}));
+  }
+
   void sendNightAction(String targetId) {
     _socket?.write(
       RoomProtocol.encode({'type': 'night_action', 'targetId': targetId}),
@@ -102,6 +124,25 @@ class RoomClient {
                 announcement =
                     (message['announcement'] as String?) ?? announcement;
                 nightOutcome = message['nightOutcome'] as String?;
+                votingOpen = message['votingOpen'] == true;
+                dayResolved = message['dayResolved'] == true;
+                candidateIds = (message['candidateIds'] as List? ?? const [])
+                    .whereType<String>()
+                    .toList();
+                eligibleVoterIds =
+                    (message['eligibleVoterIds'] as List? ?? const [])
+                        .whereType<String>()
+                        .toList();
+                votedCount =
+                    (message['votedCount'] as num?)?.toInt() ?? votedCount;
+                if (votedCount == 0) myVote = null;
+                voteOutcome = message['voteOutcome'] as String?;
+                publicVotes = (message['publicVotes'] as Map? ?? const {}).map(
+                  (k, v) => MapEntry('$k', '$v'),
+                );
+                voteCounts = (message['voteCounts'] as Map? ?? const {}).map(
+                  (k, v) => MapEntry('$k', (v as num).toInt()),
+                );
                 _playersController.add(players);
               case 'mafia_choices':
                 mafiaChoices = (message['choices'] as Map? ?? const {}).map(

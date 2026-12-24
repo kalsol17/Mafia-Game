@@ -9,6 +9,7 @@ import '../networking/room_protocol.dart';
 import 'widgets/lobby_widgets.dart';
 import 'widgets/menu_button.dart';
 import 'widgets/night_panel.dart';
+import 'widgets/voting_panel.dart';
 import 'widgets/role_card.dart';
 import 'widgets/room_widgets.dart';
 import 'widgets/vintage_frame.dart';
@@ -279,6 +280,31 @@ class _CreateRoomScreenState extends State<CreateRoomScreen> {
                               : 'Your target is not Mafia.',
                           onAction: (targetId) {
                             final error = server.submitHostAction(targetId);
+                            setState(() => _error = error);
+                          },
+                        ),
+                      ],
+                      if (server.isStarted && server.phase == 'day') ...[
+                        const SizedBox(height: 16),
+                        VotingPanel(
+                          players: _players,
+                          myPlayerId: 'host',
+                          votingOpen: server.votingOpen,
+                          dayResolved: server.dayResolved,
+                          candidateIds: server.candidateIds,
+                          canVote: server.hostCanVote,
+                          votedCount: server.votedCount,
+                          eligibleCount: server.eligibleVoterIds.length,
+                          isHost: true,
+                          publicVotes: server.publicVotesByName,
+                          voteCounts: server.visibleVoteCountsByName,
+                          voteOutcome: server.voteOutcomeText,
+                          onStartVoting: () =>
+                              setState(() => server.startVoting()),
+                          onBeginNight: () =>
+                              setState(() => server.beginNextNight()),
+                          onVote: (targetId) {
+                            final error = server.submitHostVote(targetId);
                             setState(() => _error = error);
                           },
                         ),
