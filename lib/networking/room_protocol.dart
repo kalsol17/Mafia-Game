@@ -43,26 +43,45 @@ abstract final class RoomProtocol {
   static String normalizeRoomCode(String code) => code.trim().toUpperCase();
 }
 
-/// A player as shown in a room (Sprint 3: identity only, no roles yet).
+/// A player as shown in a room/lobby (identity + readiness, no roles yet).
 class RoomPlayer {
   const RoomPlayer({
     required this.id,
     required this.name,
     required this.isHost,
+    this.isReady = false,
   });
 
   final String id;
   final String name;
   final bool isHost;
+  final bool isReady;
 
-  Map<String, Object?> toJson() => {'id': id, 'name': name, 'isHost': isHost};
+  RoomPlayer copyWith({bool? isReady}) => RoomPlayer(
+    id: id,
+    name: name,
+    isHost: isHost,
+    isReady: isReady ?? this.isReady,
+  );
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'name': name,
+    'isHost': isHost,
+    'isReady': isReady,
+  };
 
   static RoomPlayer? fromJson(Object? value) {
     if (value is! Map) return null;
     final id = value['id'];
     final name = value['name'];
     if (id is! String || name is! String) return null;
-    return RoomPlayer(id: id, name: name, isHost: value['isHost'] == true);
+    return RoomPlayer(
+      id: id,
+      name: name,
+      isHost: value['isHost'] == true,
+      isReady: value['isReady'] == true,
+    );
   }
 
   static List<RoomPlayer> listFromJson(Object? value) {

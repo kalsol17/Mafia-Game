@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/theme/app_colors.dart';
 import '../networking/room_client.dart';
 import '../networking/room_protocol.dart';
+import 'widgets/lobby_widgets.dart';
 import 'widgets/menu_button.dart';
 import 'widgets/room_widgets.dart';
 import 'widgets/vintage_frame.dart';
@@ -30,6 +31,7 @@ class _JoinRoomScreenState extends State<JoinRoomScreen> {
   String? _status;
   bool _busy = false;
   bool _searching = false;
+  bool _ready = false;
 
   @override
   void dispose() {
@@ -119,6 +121,7 @@ class _JoinRoomScreenState extends State<JoinRoomScreen> {
       _client = null;
       _players = const [];
       _status = null;
+      _ready = false;
     });
   }
 
@@ -251,6 +254,20 @@ class _JoinRoomScreenState extends State<JoinRoomScreen> {
                       const SizedBox(height: 16),
                       PlayerList(players: _players),
                       const SizedBox(height: 16),
+                      ConfigSummary(
+                        config: client.config,
+                        playerCount: _players.length,
+                      ),
+                      const SizedBox(height: 16),
+                      MenuButton(
+                        label: _ready ? 'Ready ✓' : 'I am Ready',
+                        primary: true,
+                        onPressed: () {
+                          setState(() => _ready = !_ready);
+                          client.sendReady(_ready);
+                        },
+                      ),
+                      const SizedBox(height: 12),
                       MenuButton(label: 'Leave Room', onPressed: _leave),
                     ],
                     if (_status != null) ...[

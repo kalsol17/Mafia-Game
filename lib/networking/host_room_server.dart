@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import '../domain/game_config.dart';
 import 'room_protocol.dart';
 
 /// Host-side local room server (Sprint 3).
@@ -24,11 +25,21 @@ class HostRoomServer {
   RawDatagramSocket? _discovery;
   final _playersController = StreamController<List<RoomPlayer>>.broadcast();
   final Map<Socket, RoomPlayer> _clients = {};
-  late final RoomPlayer _host = RoomPlayer(
-    id: 'host',
-    name: hostName,
-    isHost: true,
-  );
+  late RoomPlayer _host = RoomPlayer(id: 'host', name: hostName, isHost: true);
+
+  GameConfig _config = const GameConfig();
+  GameConfig get config => _config;
+
+  /// Everyone ready, enough players, and a valid role setup.
+  bool get canStart =>
+      players.length >= GameConfig.minPlayers &&
+      players.every((p) => p.isReady) &&
+      _config.isValidFor(players.length);
+
+  List<String> get startProblems => [
+    ..._config.validate(players.length),
+    if (players.any((p) => !p.isReady)) 'Waiting for everyone to be ready.',
+  ];
 
   int get port => _server?.port ?? RoomProtocol.tcpPort;
   bool get isRunning => _server != null;
@@ -81,9 +92,17 @@ class HostRoomServer {
           (line) {
             final message = RoomProtocol.decode(line);
             if (message == null) return;
-            player ??= _handleJoin(socket, message);
-            // Sprint 3 has no further client actions; lobby readiness
-            // and game actions arrive in later sprints.
+            if (player == null) {
+              player = _handleJoin(socket, message);
+            } else if (message['type'] == 'ready') {
+              final current = _clients[socket];
+              if (current != null) {
+                _clients[socket] = current.copyWith(
+                  isReady: message['isReady'] == true,
+                );
+                _broadcastLobby();
+              }
+            }
           },
           onDone: () => _removeClient(socket),
           onError: (_) => _removeClient(socket),
@@ -134,23 +153,37 @@ class HostRoomServer {
         'roomName': roomName,
         'playerId': player.id,
         'players': players.map((p) => p.toJson()).toList(),
+        'config': _config.toJson(),
       }),
     );
-    _broadcastPlayers();
+    _broadcastLobby();
     return player;
   }
 
   void _removeClient(Socket socket) {
     if (_clients.remove(socket) != null) {
-      _broadcastPlayers();
+      _broadcastLobby();
     }
     socket.destroy();
   }
 
-  void _broadcastPlayers() {
+  /// Host-only: update the game configuration and tell everyone.
+  void updateConfig(GameConfig config) {
+    _config = config;
+    _broadcastLobby();
+  }
+
+  /// Host-only: set the host's own ready state.
+  void setHostReady(bool isReady) {
+    _host = _host.copyWith(isReady: isReady);
+    _broadcastLobby();
+  }
+
+  void _broadcastLobby() {
     final payload = RoomProtocol.encode({
-      'type': 'players',
+      'type': 'lobby',
       'players': players.map((p) => p.toJson()).toList(),
+      'config': _config.toJson(),
     });
     for (final socket in _clients.keys.toList()) {
       try {

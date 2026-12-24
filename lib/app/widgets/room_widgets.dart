@@ -100,12 +100,21 @@ class PlayerList extends StatelessWidget {
                     ),
                     if (player.isHost)
                       Text(
-                        'HOST',
+                        'HOST  ',
                         style: textTheme.bodySmall?.copyWith(
                           color: AppColors.crimson,
                           letterSpacing: 2,
                         ),
                       ),
+                    Text(
+                      player.isReady ? 'READY' : 'NOT READY',
+                      style: textTheme.bodySmall?.copyWith(
+                        color: player.isReady
+                            ? AppColors.crimson
+                            : AppColors.white.withValues(alpha: 0.45),
+                        letterSpacing: 2,
+                      ),
+                    ),
                   ],
                 ),
               ),

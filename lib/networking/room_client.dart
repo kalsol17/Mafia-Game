@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import '../domain/game_config.dart';
 import 'room_protocol.dart';
 
 /// Client-side connection to a host room (Sprint 3).
@@ -13,6 +14,7 @@ class RoomClient {
   String? roomName;
   String? playerId;
   List<RoomPlayer> players = const [];
+  GameConfig config = const GameConfig();
 
   Stream<List<RoomPlayer>> get playersStream => _playersController.stream;
   Stream<String> get statusStream => _statusController.stream;
@@ -55,10 +57,13 @@ class RoomClient {
                 roomName = message['roomName'] as String?;
                 playerId = message['playerId'] as String?;
                 players = RoomPlayer.listFromJson(message['players']);
+                config = GameConfig.fromJson(message['config']);
                 _playersController.add(players);
                 if (!welcome.isCompleted) welcome.complete();
+              case 'lobby':
               case 'players':
                 players = RoomPlayer.listFromJson(message['players']);
+                config = GameConfig.fromJson(message['config']);
                 _playersController.add(players);
               case 'error':
                 final reason =
@@ -110,6 +115,10 @@ class RoomClient {
       await disconnect();
       rethrow;
     }
+  }
+
+  void sendReady(bool isReady) {
+    _socket?.write(RoomProtocol.encode({'type': 'ready', 'isReady': isReady}));
   }
 
   Future<void> disconnect() async {

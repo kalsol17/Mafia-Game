@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/theme/app_colors.dart';
 import '../networking/host_room_server.dart';
 import '../networking/room_protocol.dart';
+import 'widgets/lobby_widgets.dart';
 import 'widgets/menu_button.dart';
 import 'widgets/room_widgets.dart';
 import 'widgets/vintage_frame.dart';
@@ -203,13 +204,43 @@ class _CreateRoomScreenState extends State<CreateRoomScreen> {
                       const SizedBox(height: 16),
                       PlayerList(players: _players),
                       const SizedBox(height: 16),
+                      VintageFrame(
+                        padding: const EdgeInsets.all(20),
+                        child: ConfigControls(
+                          config: server.config,
+                          playerCount: _players.length,
+                          onChanged: (config) =>
+                              setState(() => server.updateConfig(config)),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      MenuButton(
+                        label: _players.first.isReady
+                            ? 'Ready ✓'
+                            : 'I am Ready',
+                        primary: true,
+                        onPressed: () => setState(
+                          () => server.setHostReady(!_players.first.isReady),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
                       Text(
-                        'Waiting for players… Lobby and game setup arrive '
-                        'in Sprint 4.',
+                        server.canStart
+                            ? 'Everyone is ready. Starting the game '
+                                  '(role reveal) arrives in Sprint 5.'
+                            : server.startProblems.join('\n'),
                         style: textTheme.bodySmall?.copyWith(
-                          color: AppColors.white.withValues(alpha: 0.6),
+                          color: server.canStart
+                              ? AppColors.crimson
+                              : AppColors.white.withValues(alpha: 0.6),
                         ),
                         textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 12),
+                      const MenuButton(
+                        label: 'Start Game',
+                        badge: 'SPRINT 5',
+                        onPressed: null,
                       ),
                       const SizedBox(height: 16),
                       MenuButton(label: 'Close Room', onPressed: _stopRoom),
