@@ -1,0 +1,199 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'room_protocol.dart';
+
+/// Host-side local room server (Sprint 3).
+///
+/// The host device is the authority. Clients join with the room code,
+/// the host validates every message, and everyone receives the public
+/// player list. No secret game state exists yet in this sprint.
+class HostRoomServer {
+  HostRoomServer({
+    required this.roomName,
+    required this.hostName,
+    String? roomCode,
+  }) : roomCode = roomCode ?? RoomProtocol.generateRoomCode();
+
+  final String roomName;
+  final String hostName;
+  final String roomCode;
+
+  ServerSocket? _server;
+  RawDatagramSocket? _discovery;
+  final _playersController = StreamController<List<RoomPlayer>>.broadcast();
+  final Map<Socket, RoomPlayer> _clients = {};
+  late final RoomPlayer _host = RoomPlayer(
+    id: 'host',
+    name: hostName,
+    isHost: true,
+  );
+
+  int get port => _server?.port ?? RoomProtocol.tcpPort;
+  bool get isRunning => _server != null;
+
+  List<RoomPlayer> get players => [_host, ..._clients.values];
+  Stream<List<RoomPlayer>> get playersStream => _playersController.stream;
+
+  Future<void> start({int port = RoomProtocol.tcpPort}) async {
+    _server = await ServerSocket.bind(InternetAddress.anyIPv4, port);
+    _server!.listen(_handleClient, onError: (_) {});
+    await _startDiscovery();
+    _emitPlayers();
+  }
+
+  Future<void> _startDiscovery() async {
+    try {
+      _discovery = await RawDatagramSocket.bind(
+        InternetAddress.anyIPv4,
+        RoomProtocol.discoveryPort,
+      );
+      _discovery!.listen((event) {
+        if (event != RawSocketEvent.read) return;
+        final datagram = _discovery!.receive();
+        if (datagram == null) return;
+        final text = utf8.decode(datagram.data, allowMalformed: true).trim();
+        if (text != RoomProtocol.discoveryRequest) return;
+        final reply = utf8.encode(
+          jsonEncode({
+            'type': 'room',
+            'roomName': roomName,
+            'hostName': hostName,
+            'playerCount': players.length,
+          }),
+        );
+        _discovery!.send(reply, datagram.address, datagram.port);
+      });
+    } on SocketException {
+      // Discovery is best-effort; manual IP + code always remains.
+      _discovery = null;
+    }
+  }
+
+  void _handleClient(Socket socket) {
+    RoomPlayer? player;
+    socket
+        .cast<List<int>>()
+        .transform(utf8.decoder)
+        .transform(const LineSplitter())
+        .listen(
+          (line) {
+            final message = RoomProtocol.decode(line);
+            if (message == null) return;
+            player ??= _handleJoin(socket, message);
+            // Sprint 3 has no further client actions; lobby readiness
+            // and game actions arrive in later sprints.
+          },
+          onDone: () => _removeClient(socket),
+          onError: (_) => _removeClient(socket),
+          cancelOnError: true,
+        );
+  }
+
+  RoomPlayer? _handleJoin(Socket socket, Map<String, Object?> message) {
+    void reject(String reason) {
+      socket.write(RoomProtocol.encode({'type': 'error', 'message': reason}));
+      socket.destroy();
+    }
+
+    if (message['type'] != 'join') {
+      reject('Expected a join request.');
+      return null;
+    }
+    final code = RoomProtocol.normalizeRoomCode(
+      (message['roomCode'] as String?) ?? '',
+    );
+    if (code != roomCode) {
+      reject('Wrong room code.');
+      return null;
+    }
+    final name = ((message['name'] as String?) ?? '').trim();
+    if (name.isEmpty || name.length > 24) {
+      reject('Enter a name (1–24 characters).');
+      return null;
+    }
+    if (players.length >= RoomProtocol.maxPlayers) {
+      reject('This room is full (10 players).');
+      return null;
+    }
+    if (players.any((p) => p.name.toLowerCase() == name.toLowerCase())) {
+      reject('That name is already taken in this room.');
+      return null;
+    }
+
+    final player = RoomPlayer(
+      id: 'p${DateTime.now().microsecondsSinceEpoch}',
+      name: name,
+      isHost: false,
+    );
+    _clients[socket] = player;
+    socket.write(
+      RoomProtocol.encode({
+        'type': 'welcome',
+        'roomName': roomName,
+        'playerId': player.id,
+        'players': players.map((p) => p.toJson()).toList(),
+      }),
+    );
+    _broadcastPlayers();
+    return player;
+  }
+
+  void _removeClient(Socket socket) {
+    if (_clients.remove(socket) != null) {
+      _broadcastPlayers();
+    }
+    socket.destroy();
+  }
+
+  void _broadcastPlayers() {
+    final payload = RoomProtocol.encode({
+      'type': 'players',
+      'players': players.map((p) => p.toJson()).toList(),
+    });
+    for (final socket in _clients.keys.toList()) {
+      try {
+        socket.write(payload);
+      } catch (_) {
+        _clients.remove(socket);
+      }
+    }
+    _emitPlayers();
+  }
+
+  void _emitPlayers() {
+    if (!_playersController.isClosed) {
+      _playersController.add(players);
+    }
+  }
+
+  Future<void> stop() async {
+    for (final socket in _clients.keys.toList()) {
+      socket.destroy();
+    }
+    _clients.clear();
+    _discovery?.close();
+    _discovery = null;
+    await _server?.close();
+    _server = null;
+    await _playersController.close();
+  }
+}
+
+/// Local IPv4 addresses of this device, for showing joiners where to connect.
+Future<List<String>> localIpv4Addresses() async {
+  try {
+    final interfaces = await NetworkInterface.list(
+      type: InternetAddressType.IPv4,
+      includeLoopback: false,
+    );
+    final addresses = <String>{
+      for (final interface in interfaces)
+        for (final address in interface.addresses) address.address,
+    };
+    return addresses.toList()..sort();
+  } on SocketException {
+    return const [];
+  }
+}

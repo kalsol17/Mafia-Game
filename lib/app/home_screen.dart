@@ -1,16 +1,15 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../core/theme/app_colors.dart';
+import 'create_room_screen.dart';
+import 'join_room_screen.dart';
 import 'rules_screen.dart';
 import 'widgets/mafia_emblem.dart';
 import 'widgets/menu_button.dart';
 import 'widgets/vintage_frame.dart';
 
-/// Sprint 2 home screen.
-///
-/// Create/Join arrive in Sprint 3 (local rooms) and Settings in a later
-/// sprint, so those items are visibly disabled with a sprint badge rather
-/// than pretending to work. "How to Play" is fully functional.
+/// Home screen. Create/Join open the Sprint 3 local-room flows;
+/// Settings arrives in a later sprint and stays visibly disabled.
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
 
@@ -54,17 +53,27 @@ class HomeScreen extends StatelessWidget {
                       padding: const EdgeInsets.all(20),
                       child: Column(
                         children: [
-                          const MenuButton(
+                          MenuButton(
                             label: 'Create Game',
-                            badge: 'SPRINT 3',
                             primary: true,
-                            onPressed: null,
+                            onPressed: () {
+                              Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => const CreateRoomScreen(),
+                                ),
+                              );
+                            },
                           ),
                           const SizedBox(height: 14),
-                          const MenuButton(
+                          MenuButton(
                             label: 'Join Game',
-                            badge: 'SPRINT 3',
-                            onPressed: null,
+                            onPressed: () {
+                              Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => const JoinRoomScreen(),
+                                ),
+                              );
+                            },
                           ),
                           const SizedBox(height: 14),
                           MenuButton(
@@ -88,7 +97,7 @@ class HomeScreen extends StatelessWidget {
                     ),
                     const SizedBox(height: 20),
                     Text(
-                      'Sprint 2 — splash, home & visual identity',
+                      'Sprint 3 — local rooms',
                       style: textTheme.bodySmall?.copyWith(
                         color: AppColors.white.withValues(alpha: 0.45),
                         letterSpacing: 1.2,

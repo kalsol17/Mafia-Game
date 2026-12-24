@@ -1,0 +1,236 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:material_ui/material_ui.dart';
+
+import '../core/theme/app_colors.dart';
+import '../networking/host_room_server.dart';
+import '../networking/room_protocol.dart';
+import 'widgets/menu_button.dart';
+import 'widgets/room_widgets.dart';
+import 'widgets/vintage_frame.dart';
+
+/// Sprint 3: create a local room and wait for players to join.
+///
+/// Lobby readiness and game configuration arrive in Sprint 4; this screen
+/// proves hosting, the room code, and the live public player list.
+class CreateRoomScreen extends StatefulWidget {
+  const CreateRoomScreen({super.key});
+
+  @override
+  State<CreateRoomScreen> createState() => _CreateRoomScreenState();
+}
+
+class _CreateRoomScreenState extends State<CreateRoomScreen> {
+  final _hostNameController = TextEditingController();
+  final _roomNameController = TextEditingController(text: 'MAFIA Room');
+  HostRoomServer? _server;
+  List<String> _addresses = const [];
+  List<RoomPlayer> _players = const [];
+  StreamSubscription<List<RoomPlayer>>? _subscription;
+  String? _error;
+  bool _starting = false;
+
+  @override
+  void dispose() {
+    _subscription?.cancel();
+    _server?.stop();
+    _hostNameController.dispose();
+    _roomNameController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _createRoom() async {
+    final hostName = _hostNameController.text.trim();
+    final roomName = _roomNameController.text.trim();
+    if (hostName.isEmpty) {
+      setState(() => _error = 'Enter your name first.');
+      return;
+    }
+    setState(() {
+      _starting = true;
+      _error = null;
+    });
+    final server = HostRoomServer(
+      roomName: roomName.isEmpty ? 'MAFIA Room' : roomName,
+      hostName: hostName,
+    );
+    try {
+      await server.start();
+    } on SocketException {
+      setState(() {
+        _starting = false;
+        _error =
+            'Could not start the room. Another room may already be '
+            'running on this phone.';
+      });
+      return;
+    }
+    final addresses = await localIpv4Addresses();
+    if (!mounted) {
+      await server.stop();
+      return;
+    }
+    setState(() {
+      _server = server;
+      _addresses = addresses;
+      _players = server.players;
+      _starting = false;
+    });
+    _subscription = server.playersStream.listen((players) {
+      if (mounted) setState(() => _players = players);
+    });
+  }
+
+  Future<void> _stopRoom() async {
+    await _subscription?.cancel();
+    await _server?.stop();
+    if (!mounted) return;
+    setState(() {
+      _server = null;
+      _players = const [];
+      _addresses = const [];
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    final server = _server;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('CREATE GAME'),
+        backgroundColor: AppColors.background,
+        foregroundColor: AppColors.white,
+      ),
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 480),
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (server == null) ...[
+                      VintageFrame(
+                        padding: const EdgeInsets.all(20),
+                        child: Column(
+                          children: [
+                            RoomTextField(
+                              controller: _hostNameController,
+                              label: 'YOUR NAME',
+                              hint: 'e.g. Kaleab',
+                              textCapitalization: TextCapitalization.words,
+                              maxLength: 24,
+                            ),
+                            const SizedBox(height: 16),
+                            RoomTextField(
+                              controller: _roomNameController,
+                              label: 'ROOM NAME',
+                              textCapitalization: TextCapitalization.words,
+                              maxLength: 32,
+                            ),
+                            const SizedBox(height: 20),
+                            MenuButton(
+                              label: _starting ? 'Creating…' : 'Create Room',
+                              primary: true,
+                              onPressed: _starting ? null : _createRoom,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      Text(
+                        'Friends join over the same Wi-Fi or your hotspot. '
+                        'No internet needed.',
+                        style: textTheme.bodySmall?.copyWith(
+                          color: AppColors.white.withValues(alpha: 0.6),
+                        ),
+                        textAlign: TextAlign.center,
+                      ),
+                    ] else ...[
+                      VintageFrame(
+                        padding: const EdgeInsets.all(24),
+                        child: Column(
+                          children: [
+                            Text(
+                              server.roomName.toUpperCase(),
+                              style: textTheme.titleMedium?.copyWith(
+                                fontFamily: 'serif',
+                                letterSpacing: 3,
+                              ),
+                              textAlign: TextAlign.center,
+                            ),
+                            const SizedBox(height: 16),
+                            Text(
+                              'ROOM CODE',
+                              style: textTheme.bodySmall?.copyWith(
+                                color: AppColors.white.withValues(alpha: 0.6),
+                                letterSpacing: 3,
+                              ),
+                            ),
+                            Text(
+                              server.roomCode,
+                              style: textTheme.displayMedium?.copyWith(
+                                color: AppColors.crimson,
+                                letterSpacing: 10,
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            const DiamondOrnament(),
+                            const SizedBox(height: 12),
+                            if (_addresses.isEmpty)
+                              Text(
+                                'No local network address found. Connect to '
+                                'Wi-Fi or turn on your hotspot, then '
+                                'recreate the room.',
+                                style: textTheme.bodyMedium,
+                                textAlign: TextAlign.center,
+                              )
+                            else
+                              Text(
+                                'Friends can join at:\n'
+                                '${_addresses.join('\n')}',
+                                style: textTheme.bodyMedium,
+                                textAlign: TextAlign.center,
+                              ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      PlayerList(players: _players),
+                      const SizedBox(height: 16),
+                      Text(
+                        'Waiting for players… Lobby and game setup arrive '
+                        'in Sprint 4.',
+                        style: textTheme.bodySmall?.copyWith(
+                          color: AppColors.white.withValues(alpha: 0.6),
+                        ),
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 16),
+                      MenuButton(label: 'Close Room', onPressed: _stopRoom),
+                    ],
+                    if (_error != null) ...[
+                      const SizedBox(height: 16),
+                      Text(
+                        _error!,
+                        style: textTheme.bodyMedium?.copyWith(
+                          color: AppColors.crimson,
+                        ),
+                        textAlign: TextAlign.center,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

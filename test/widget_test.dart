@@ -23,7 +23,7 @@ void main() {
     expect(find.text('HOW TO PLAY'), findsOneWidget);
   });
 
-  testWidgets('create and join are disabled until Sprint 3', (
+  testWidgets('create and join are enabled, settings is not', (
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(const MaterialApp(home: HomeScreen()));
@@ -33,11 +33,22 @@ void main() {
         .toList();
     // Create, Join, How to Play, Settings.
     expect(buttons, hasLength(4));
-    expect(buttons[0].onPressed, isNull);
-    expect(buttons[1].onPressed, isNull);
+    expect(buttons[0].onPressed, isNotNull);
+    expect(buttons[1].onPressed, isNotNull);
     expect(buttons[2].onPressed, isNotNull);
     expect(buttons[3].onPressed, isNull);
-    expect(find.text('SPRINT 3'), findsNWidgets(2));
+  });
+
+  testWidgets('create game opens the create room screen', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(const MaterialApp(home: HomeScreen()));
+
+    await tester.tap(find.text('CREATE GAME'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('YOUR NAME'), findsOneWidget);
+    expect(find.text('CREATE ROOM'), findsOneWidget);
   });
 
   testWidgets('how to play opens the rules screen', (

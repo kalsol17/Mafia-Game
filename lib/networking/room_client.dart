@@ -1,0 +1,175 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'room_protocol.dart';
+
+/// Client-side connection to a host room (Sprint 3).
+class RoomClient {
+  Socket? _socket;
+  final _playersController = StreamController<List<RoomPlayer>>.broadcast();
+  final _statusController = StreamController<String>.broadcast();
+
+  String? roomName;
+  String? playerId;
+  List<RoomPlayer> players = const [];
+
+  Stream<List<RoomPlayer>> get playersStream => _playersController.stream;
+  Stream<String> get statusStream => _statusController.stream;
+  bool get isConnected => _socket != null;
+
+  /// Connects and joins. Throws [RoomJoinException] with a user-facing
+  /// message when the host rejects the join or cannot be reached.
+  Future<void> join({
+    required String hostAddress,
+    required String roomCode,
+    required String name,
+    int port = RoomProtocol.tcpPort,
+  }) async {
+    final Socket socket;
+    try {
+      socket = await Socket.connect(
+        hostAddress.trim(),
+        port,
+        timeout: const Duration(seconds: 6),
+      );
+    } on SocketException {
+      throw const RoomJoinException(
+        'Could not reach that host. Check the IP address, and that both '
+        'phones are on the same Wi-Fi or hotspot.',
+      );
+    }
+    _socket = socket;
+
+    final welcome = Completer<void>();
+    socket
+        .cast<List<int>>()
+        .transform(utf8.decoder)
+        .transform(const LineSplitter())
+        .listen(
+          (line) {
+            final message = RoomProtocol.decode(line);
+            if (message == null) return;
+            switch (message['type']) {
+              case 'welcome':
+                roomName = message['roomName'] as String?;
+                playerId = message['playerId'] as String?;
+                players = RoomPlayer.listFromJson(message['players']);
+                _playersController.add(players);
+                if (!welcome.isCompleted) welcome.complete();
+              case 'players':
+                players = RoomPlayer.listFromJson(message['players']);
+                _playersController.add(players);
+              case 'error':
+                final reason =
+                    (message['message'] as String?) ?? 'Join rejected.';
+                if (!welcome.isCompleted) {
+                  welcome.completeError(RoomJoinException(reason));
+                } else {
+                  _statusController.add(reason);
+                }
+            }
+          },
+          onDone: () {
+            if (!welcome.isCompleted) {
+              welcome.completeError(
+                const RoomJoinException('The host closed the connection.'),
+              );
+            } else {
+              _statusController.add('Disconnected from the host.');
+            }
+            _socket = null;
+          },
+          onError: (_) {
+            if (!welcome.isCompleted) {
+              welcome.completeError(
+                const RoomJoinException('Connection to the host failed.'),
+              );
+            }
+            _socket = null;
+          },
+          cancelOnError: true,
+        );
+
+    socket.write(
+      RoomProtocol.encode({
+        'type': 'join',
+        'name': name.trim(),
+        'roomCode': RoomProtocol.normalizeRoomCode(roomCode),
+      }),
+    );
+
+    try {
+      await welcome.future.timeout(const Duration(seconds: 6));
+    } on TimeoutException {
+      await disconnect();
+      throw const RoomJoinException(
+        'The host did not respond. Check the room code and try again.',
+      );
+    } on RoomJoinException {
+      await disconnect();
+      rethrow;
+    }
+  }
+
+  Future<void> disconnect() async {
+    _socket?.destroy();
+    _socket = null;
+  }
+
+  Future<void> dispose() async {
+    await disconnect();
+    await _playersController.close();
+    await _statusController.close();
+  }
+}
+
+class RoomJoinException implements Exception {
+  const RoomJoinException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+/// Broadcasts a discovery request and collects room replies for a few
+/// seconds. Best-effort: many hotspots block broadcast, so manual IP +
+/// room code entry always remains available.
+Future<List<DiscoveredRoom>> discoverRooms({
+  Duration listenFor = const Duration(seconds: 3),
+}) async {
+  RawDatagramSocket? socket;
+  try {
+    socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
+    socket.broadcastEnabled = true;
+    final found = <String, DiscoveredRoom>{};
+    final subscription = socket.listen((event) {
+      if (event != RawSocketEvent.read) return;
+      final datagram = socket!.receive();
+      if (datagram == null) return;
+      final message = RoomProtocol.decode(
+        utf8.decode(datagram.data, allowMalformed: true),
+      );
+      if (message == null || message['type'] != 'room') return;
+      found[datagram.address.address] = DiscoveredRoom(
+        roomName: (message['roomName'] as String?) ?? 'MAFIA Room',
+        hostName: (message['hostName'] as String?) ?? 'Host',
+        hostAddress: datagram.address.address,
+        playerCount: (message['playerCount'] as num?)?.toInt() ?? 1,
+      );
+    });
+    socket.send(
+      utf8.encode(RoomProtocol.discoveryRequest),
+      InternetAddress('255.255.255.255'),
+      RoomProtocol.discoveryPort,
+    );
+    await Future<void>.delayed(listenFor);
+    await subscription.cancel();
+    return found.values.toList();
+  } on SocketException {
+    return const [];
+  } finally {
+    socket?.close();
+  }
+}
