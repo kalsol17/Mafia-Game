@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../domain/game_config.dart';
+import '../domain/player_role.dart';
+import '../domain/role_assignment.dart';
 import 'room_protocol.dart';
 
 /// Host-side local room server (Sprint 3).
@@ -29,6 +31,50 @@ class HostRoomServer {
 
   GameConfig _config = const GameConfig();
   GameConfig get config => _config;
+
+  Map<String, PlayerRole> _roles = const {};
+  bool _stopping = false;
+  bool _started = false;
+  bool get isStarted => _started;
+
+  /// The host player's own secret role (null before start).
+  PlayerRole? get hostRole => _roles['host'];
+
+  /// Fellow Mafia names for the host, if the host is Mafia.
+  List<String> get hostTeammates => _teammatesFor('host');
+
+  List<String> _teammatesFor(String playerId) {
+    if (_roles[playerId] != PlayerRole.mafia) return const [];
+    return [
+      for (final player in players)
+        if (player.id != playerId && _roles[player.id] == PlayerRole.mafia)
+          player.name,
+    ];
+  }
+
+  /// Starts the game: shuffles roles and sends each client ONLY its own
+  /// role (plus fellow-Mafia names for Mafia players). Roles are never
+  /// broadcast. Returns false when the lobby is not ready to start.
+  bool startGame() {
+    if (_started || !canStart) return false;
+    _roles = assignRoles(
+      playerIds: players.map((p) => p.id).toList(),
+      config: _config,
+    );
+    _started = true;
+    for (final entry in _clients.entries) {
+      final player = entry.value;
+      entry.key.write(
+        RoomProtocol.encode({
+          'type': 'role',
+          'role': _roles[player.id]!.name,
+          'teammates': _teammatesFor(player.id),
+        }),
+      );
+    }
+    _broadcastLobby();
+    return true;
+  }
 
   /// Everyone ready, enough players, and a valid role setup.
   bool get canStart =>
@@ -83,6 +129,8 @@ class HostRoomServer {
   }
 
   void _handleClient(Socket socket) {
+    // Swallow async write errors (e.g. broken pipe on disconnect).
+    socket.done.then((_) {}, onError: (_) {});
     RoomPlayer? player;
     socket
         .cast<List<int>>()
@@ -118,6 +166,10 @@ class HostRoomServer {
 
     if (message['type'] != 'join') {
       reject('Expected a join request.');
+      return null;
+    }
+    if (_started) {
+      reject('This game has already started.');
       return null;
     }
     final code = RoomProtocol.normalizeRoomCode(
@@ -161,7 +213,7 @@ class HostRoomServer {
   }
 
   void _removeClient(Socket socket) {
-    if (_clients.remove(socket) != null) {
+    if (_clients.remove(socket) != null && !_stopping) {
       _broadcastLobby();
     }
     socket.destroy();
@@ -184,6 +236,7 @@ class HostRoomServer {
       'type': 'lobby',
       'players': players.map((p) => p.toJson()).toList(),
       'config': _config.toJson(),
+      'started': _started,
     });
     for (final socket in _clients.keys.toList()) {
       try {
@@ -202,6 +255,7 @@ class HostRoomServer {
   }
 
   Future<void> stop() async {
+    _stopping = true;
     for (final socket in _clients.keys.toList()) {
       socket.destroy();
     }

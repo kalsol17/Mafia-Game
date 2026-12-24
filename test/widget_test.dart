@@ -31,12 +31,13 @@ void main() {
     final buttons = tester
         .widgetList<OutlinedButton>(find.byType(OutlinedButton))
         .toList();
-    // Create, Join, How to Play, Settings.
-    expect(buttons, hasLength(4));
+    // Create, Join, Pass the Phone, How to Play, Settings.
+    expect(buttons, hasLength(5));
     expect(buttons[0].onPressed, isNotNull);
     expect(buttons[1].onPressed, isNotNull);
     expect(buttons[2].onPressed, isNotNull);
-    expect(buttons[3].onPressed, isNull);
+    expect(buttons[3].onPressed, isNotNull);
+    expect(buttons[4].onPressed, isNull);
   });
 
   testWidgets('create game opens the create room screen', (
@@ -56,6 +57,8 @@ void main() {
   ) async {
     await tester.pumpWidget(const MaterialApp(home: HomeScreen()));
 
+    await tester.ensureVisible(find.text('HOW TO PLAY'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('HOW TO PLAY'));
     await tester.pumpAndSettle();
 

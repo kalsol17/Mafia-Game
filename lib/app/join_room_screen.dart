@@ -7,6 +7,7 @@ import '../networking/room_client.dart';
 import '../networking/room_protocol.dart';
 import 'widgets/lobby_widgets.dart';
 import 'widgets/menu_button.dart';
+import 'widgets/role_card.dart';
 import 'widgets/room_widgets.dart';
 import 'widgets/vintage_frame.dart';
 
@@ -267,6 +268,22 @@ class _JoinRoomScreenState extends State<JoinRoomScreen> {
                           client.sendReady(_ready);
                         },
                       ),
+                      if (client.role != null) ...[
+                        const SizedBox(height: 16),
+                        RoleRevealCard(
+                          playerName: _nameController.text.trim(),
+                          role: client.role!,
+                          teammates: client.teammates,
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          'Night phase arrives in Sprint 6.',
+                          style: textTheme.bodySmall?.copyWith(
+                            color: AppColors.white.withValues(alpha: 0.6),
+                          ),
+                          textAlign: TextAlign.center,
+                        ),
+                      ],
                       const SizedBox(height: 12),
                       MenuButton(label: 'Leave Room', onPressed: _leave),
                     ],

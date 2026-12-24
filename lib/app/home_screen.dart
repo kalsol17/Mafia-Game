@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/theme/app_colors.dart';
 import 'create_room_screen.dart';
 import 'join_room_screen.dart';
+import 'pass_phone_screen.dart';
 import 'rules_screen.dart';
 import 'widgets/mafia_emblem.dart';
 import 'widgets/menu_button.dart';
@@ -77,6 +78,17 @@ class HomeScreen extends StatelessWidget {
                           ),
                           const SizedBox(height: 14),
                           MenuButton(
+                            label: 'Pass the Phone',
+                            onPressed: () {
+                              Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => const PassPhoneScreen(),
+                                ),
+                              );
+                            },
+                          ),
+                          const SizedBox(height: 14),
+                          MenuButton(
                             label: 'How to Play',
                             onPressed: () {
                               Navigator.of(context).push(
@@ -97,7 +109,7 @@ class HomeScreen extends StatelessWidget {
                     ),
                     const SizedBox(height: 20),
                     Text(
-                      'Sprint 3 — local rooms',
+                      'Sprint 5 — roles & reveal',
                       style: textTheme.bodySmall?.copyWith(
                         color: AppColors.white.withValues(alpha: 0.45),
                         letterSpacing: 1.2,

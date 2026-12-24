@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../domain/game_config.dart';
+import '../domain/player_role.dart';
 import 'room_protocol.dart';
 
 /// Client-side connection to a host room (Sprint 3).
@@ -15,6 +16,13 @@ class RoomClient {
   String? playerId;
   List<RoomPlayer> players = const [];
   GameConfig config = const GameConfig();
+
+  /// This player's secret role, sent privately by the host at game start.
+  PlayerRole? role;
+  List<String> teammates = const [];
+  bool gameStarted = false;
+  final _roleController = StreamController<PlayerRole>.broadcast();
+  Stream<PlayerRole> get roleStream => _roleController.stream;
 
   Stream<List<RoomPlayer>> get playersStream => _playersController.stream;
   Stream<String> get statusStream => _statusController.stream;
@@ -42,6 +50,7 @@ class RoomClient {
       );
     }
     _socket = socket;
+    socket.done.then((_) {}, onError: (_) {});
 
     final welcome = Completer<void>();
     socket
@@ -64,6 +73,18 @@ class RoomClient {
               case 'players':
                 players = RoomPlayer.listFromJson(message['players']);
                 config = GameConfig.fromJson(message['config']);
+                gameStarted = message['started'] == true;
+                _playersController.add(players);
+              case 'role':
+                role = PlayerRole.values.firstWhere(
+                  (r) => r.name == message['role'],
+                  orElse: () => PlayerRole.villager,
+                );
+                teammates = (message['teammates'] as List? ?? const [])
+                    .whereType<String>()
+                    .toList();
+                gameStarted = true;
+                _roleController.add(role!);
                 _playersController.add(players);
               case 'error':
                 final reason =
@@ -130,6 +151,7 @@ class RoomClient {
     await disconnect();
     await _playersController.close();
     await _statusController.close();
+    await _roleController.close();
   }
 }
 

@@ -8,6 +8,7 @@ import '../networking/host_room_server.dart';
 import '../networking/room_protocol.dart';
 import 'widgets/lobby_widgets.dart';
 import 'widgets/menu_button.dart';
+import 'widgets/role_card.dart';
 import 'widgets/room_widgets.dart';
 import 'widgets/vintage_frame.dart';
 
@@ -226,8 +227,7 @@ class _CreateRoomScreenState extends State<CreateRoomScreen> {
                       const SizedBox(height: 12),
                       Text(
                         server.canStart
-                            ? 'Everyone is ready. Starting the game '
-                                  '(role reveal) arrives in Sprint 5.'
+                            ? 'Everyone is ready — start when you are.'
                             : server.startProblems.join('\n'),
                         style: textTheme.bodySmall?.copyWith(
                           color: server.canStart
@@ -237,11 +237,30 @@ class _CreateRoomScreenState extends State<CreateRoomScreen> {
                         textAlign: TextAlign.center,
                       ),
                       const SizedBox(height: 12),
-                      const MenuButton(
-                        label: 'Start Game',
-                        badge: 'SPRINT 5',
-                        onPressed: null,
+                      MenuButton(
+                        label: server.isStarted ? 'Game Started' : 'Start Game',
+                        primary: true,
+                        onPressed: server.canStart && !server.isStarted
+                            ? () => setState(() => server.startGame())
+                            : null,
                       ),
+                      if (server.hostRole != null) ...[
+                        const SizedBox(height: 16),
+                        RoleRevealCard(
+                          playerName: server.hostName,
+                          role: server.hostRole!,
+                          teammates: server.hostTeammates,
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          'Roles sent privately to each phone. '
+                          'Night phase arrives in Sprint 6.',
+                          style: textTheme.bodySmall?.copyWith(
+                            color: AppColors.white.withValues(alpha: 0.6),
+                          ),
+                          textAlign: TextAlign.center,
+                        ),
+                      ],
                       const SizedBox(height: 16),
                       MenuButton(label: 'Close Room', onPressed: _stopRoom),
                     ],
