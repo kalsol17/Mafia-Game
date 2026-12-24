@@ -3,15 +3,16 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../domain/game_config.dart';
+import '../domain/night_resolution.dart';
 import '../domain/player_role.dart';
 import '../domain/role_assignment.dart';
 import 'room_protocol.dart';
 
-/// Host-side local room server (Sprint 3).
+/// Host-side local room server.
 ///
-/// The host device is the authority. Clients join with the room code,
-/// the host validates every message, and everyone receives the public
-/// player list. No secret game state exists yet in this sprint.
+/// The host device is the authority. It validates every message, sends
+/// each player only their own secret information, and broadcasts only
+/// public state (players, phase, announcements).
 class HostRoomServer {
   HostRoomServer({
     required this.roomName,
@@ -43,6 +44,48 @@ class HostRoomServer {
   /// Fellow Mafia names for the host, if the host is Mafia.
   List<String> get hostTeammates => _teammatesFor('host');
 
+  // --- Night phase (Sprint 6) ---
+  String _phase = 'lobby'; // lobby | night | day
+  String get phase => _phase;
+  String? _nightStep; // mafia | doctor | detective | null
+  String? get nightStep => _nightStep;
+  String _announcement = '';
+  String get announcement => _announcement;
+  String? _nightOutcomeText;
+  String? get nightOutcomeText => _nightOutcomeText;
+  int _nightNumber = 0;
+  int get nightNumber => _nightNumber;
+
+  final Map<String, String> _mafiaChoices = {}; // playerId -> targetId
+  final List<String> _mafiaChoiceOrder = [];
+  String? _doctorTarget;
+  String? _detectiveTarget;
+  bool? _hostDetectiveResult;
+  bool? get hostDetectiveResult => _hostDetectiveResult;
+
+  /// Mafia choices visible to Mafia players only (player name -> target).
+  Map<String, String> get mafiaChoicesByName => {
+    for (final entry in _mafiaChoices.entries)
+      _nameOf(entry.key): _nameOf(entry.value),
+  };
+
+  String _nameOf(String id) =>
+      players.firstWhere((p) => p.id == id, orElse: () => _host).name;
+
+  bool get hostMustAct =>
+      _phase == 'night' && _nightStep != null && _isActor('host');
+
+  bool _isActor(String playerId) {
+    final player = players.where((p) => p.id == playerId).firstOrNull;
+    if (player == null || !player.isAlive) return false;
+    return switch (_nightStep) {
+      'mafia' => _roles[playerId] == PlayerRole.mafia,
+      'doctor' => _roles[playerId] == PlayerRole.doctor,
+      'detective' => _roles[playerId] == PlayerRole.detective,
+      _ => false,
+    };
+  }
+
   List<String> _teammatesFor(String playerId) {
     if (_roles[playerId] != PlayerRole.mafia) return const [];
     return [
@@ -72,8 +115,174 @@ class HostRoomServer {
         }),
       );
     }
-    _broadcastLobby();
+    _beginNight();
     return true;
+  }
+
+  void _beginNight() {
+    _nightNumber++;
+    _phase = 'night';
+    _mafiaChoices.clear();
+    _mafiaChoiceOrder.clear();
+    _doctorTarget = null;
+    _detectiveTarget = null;
+    _nightOutcomeText = null;
+    _advanceNightStep('mafia');
+  }
+
+  void _advanceNightStep(String? step) {
+    // Skip steps with no living actor (e.g. Doctor eliminated).
+    var current = step;
+    while (current != null) {
+      _nightStep = current;
+      final hasActor = players.any((p) => _isActor(p.id));
+      if (hasActor) break;
+      current = _nextStep(current);
+    }
+    _nightStep = current;
+    if (current == null) {
+      _resolveNight();
+      return;
+    }
+    _announcement = switch (current) {
+      'mafia' =>
+        'Night $_nightNumber. Everyone, close your eyes. '
+            'Mafia, wake up and choose your target.',
+      'doctor' =>
+        'Mafia, close your eyes. Doctor, wake up and choose '
+            'someone to protect.',
+      _ =>
+        'Doctor, close your eyes. Detective, wake up and '
+            'investigate someone.',
+    };
+    _broadcastLobby();
+  }
+
+  String? _nextStep(String step) => switch (step) {
+    'mafia' => 'doctor',
+    'doctor' => 'detective',
+    _ => null,
+  };
+
+  /// Host player's own night action. Returns an error or null on success.
+  String? submitHostAction(String targetId) => _submitAction('host', targetId);
+
+  String? _submitAction(String playerId, String targetId) {
+    if (_phase != 'night' || _nightStep == null) {
+      return 'It is not time for night actions.';
+    }
+    if (!_isActor(playerId)) return 'It is not your turn to act.';
+    final target = players.where((p) => p.id == targetId).firstOrNull;
+    if (target == null || !target.isAlive) {
+      return 'Choose a living player.';
+    }
+    switch (_nightStep) {
+      case 'mafia':
+        if (_roles[targetId] == PlayerRole.mafia) {
+          return 'The Mafia cannot target their own.';
+        }
+        if (!_mafiaChoices.containsKey(playerId)) {
+          _mafiaChoiceOrder.add(playerId);
+        }
+        _mafiaChoices[playerId] = targetId;
+        _sendMafiaChoices();
+        final mafiaAlive = players
+            .where((p) => p.isAlive && _roles[p.id] == PlayerRole.mafia)
+            .length;
+        if (_mafiaChoices.length >= mafiaAlive) {
+          _advanceNightStep('doctor');
+        } else {
+          _broadcastLobby();
+        }
+      case 'doctor':
+        _doctorTarget = targetId;
+        _advanceNightStep('detective');
+      case 'detective':
+        if (targetId == playerId) return 'Investigate someone else.';
+        _detectiveTarget = targetId;
+        _advanceNightStep(null);
+    }
+    return null;
+  }
+
+  void _sendMafiaChoices() {
+    final payload = RoomProtocol.encode({
+      'type': 'mafia_choices',
+      'choices': mafiaChoicesByName,
+    });
+    for (final entry in _clients.entries) {
+      if (_roles[entry.value.id] == PlayerRole.mafia) {
+        try {
+          entry.key.write(payload);
+        } catch (_) {}
+      }
+    }
+  }
+
+  void _resolveNight() {
+    final outcome = resolveNight(
+      mafiaTargetId: mafiaConsensus([
+        for (final id in _mafiaChoiceOrder) _mafiaChoices[id]!,
+      ]),
+      doctorTargetId: _doctorTarget,
+      detectiveTargetId: _detectiveTarget,
+      roles: _roles,
+    );
+    _phase = 'day';
+    _nightStep = null;
+    final eliminatedId = outcome.eliminatedPlayerId;
+    if (eliminatedId != null) {
+      _markEliminated(eliminatedId);
+      _nightOutcomeText =
+          '${_nameOf(eliminatedId)} was eliminated during the night.';
+    } else if (outcome.wasSaved) {
+      _nightOutcomeText =
+          'The Mafia struck, but the Doctor saved their target. '
+          'Nobody was eliminated.';
+    } else {
+      _nightOutcomeText = 'A quiet night. Nobody was eliminated.';
+    }
+    _announcement =
+        'Everyone, wake up. $_nightOutcomeText '
+        'Discuss, then vote (voting arrives in Sprint 7).';
+    // Private Detective result.
+    if (_detectiveTarget != null && outcome.detectiveTargetIsMafia != null) {
+      final detective = players
+          .where((p) => _roles[p.id] == PlayerRole.detective)
+          .firstOrNull;
+      if (detective != null) {
+        final resultText = outcome.detectiveTargetIsMafia!
+            ? '${_nameOf(_detectiveTarget!)} is Mafia.'
+            : '${_nameOf(_detectiveTarget!)} is not Mafia.';
+        if (detective.id == 'host') {
+          _hostDetectiveResult = outcome.detectiveTargetIsMafia;
+        } else {
+          for (final entry in _clients.entries) {
+            if (entry.value.id == detective.id) {
+              entry.key.write(
+                RoomProtocol.encode({
+                  'type': 'detective_result',
+                  'result': resultText,
+                }),
+              );
+            }
+          }
+        }
+      }
+    }
+    _broadcastLobby();
+  }
+
+  void _markEliminated(String playerId) {
+    if (playerId == 'host') {
+      _host = _host.copyWith(isAlive: false);
+      return;
+    }
+    for (final entry in _clients.entries) {
+      if (entry.value.id == playerId) {
+        _clients[entry.key] = entry.value.copyWith(isAlive: false);
+      }
+    }
   }
 
   /// Everyone ready, enough players, and a valid role setup.
@@ -142,6 +351,22 @@ class HostRoomServer {
             if (message == null) return;
             if (player == null) {
               player = _handleJoin(socket, message);
+            } else if (message['type'] == 'night_action') {
+              final current = _clients[socket];
+              if (current != null) {
+                final error = _submitAction(
+                  current.id,
+                  (message['targetId'] as String?) ?? '',
+                );
+                if (error != null) {
+                  socket.write(
+                    RoomProtocol.encode({
+                      'type': 'action_error',
+                      'message': error,
+                    }),
+                  );
+                }
+              }
             } else if (message['type'] == 'ready') {
               final current = _clients[socket];
               if (current != null) {
@@ -237,6 +462,11 @@ class HostRoomServer {
       'players': players.map((p) => p.toJson()).toList(),
       'config': _config.toJson(),
       'started': _started,
+      'phase': _phase,
+      'nightStep': _nightStep,
+      'nightNumber': _nightNumber,
+      'announcement': _announcement,
+      'nightOutcome': _nightOutcomeText,
     });
     for (final socket in _clients.keys.toList()) {
       try {

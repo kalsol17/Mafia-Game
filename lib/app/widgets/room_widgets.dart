@@ -107,7 +107,11 @@ class PlayerList extends StatelessWidget {
                         ),
                       ),
                     Text(
-                      player.isReady ? 'READY' : 'NOT READY',
+                      !player.isAlive
+                          ? 'ELIMINATED'
+                          : player.isReady
+                          ? 'READY'
+                          : 'NOT READY',
                       style: textTheme.bodySmall?.copyWith(
                         color: player.isReady
                             ? AppColors.crimson

@@ -8,6 +8,7 @@ import '../networking/host_room_server.dart';
 import '../networking/room_protocol.dart';
 import 'widgets/lobby_widgets.dart';
 import 'widgets/menu_button.dart';
+import 'widgets/night_panel.dart';
 import 'widgets/role_card.dart';
 import 'widgets/room_widgets.dart';
 import 'widgets/vintage_frame.dart';
@@ -253,12 +254,33 @@ class _CreateRoomScreenState extends State<CreateRoomScreen> {
                         ),
                         const SizedBox(height: 12),
                         Text(
-                          'Roles sent privately to each phone. '
-                          'Night phase arrives in Sprint 6.',
+                          'Roles sent privately to each phone.',
                           style: textTheme.bodySmall?.copyWith(
                             color: AppColors.white.withValues(alpha: 0.6),
                           ),
                           textAlign: TextAlign.center,
+                        ),
+                      ],
+                      const SizedBox(height: 16),
+                      if (server.isStarted) ...[
+                        const SizedBox(height: 16),
+                        NightPanel(
+                          announcement: server.announcement,
+                          mustAct: server.hostMustAct,
+                          myRole: server.hostRole,
+                          players: _players,
+                          myPlayerId: 'host',
+                          isDay: server.phase == 'day',
+                          mafiaChoices: server.mafiaChoicesByName,
+                          detectiveResult: server.hostDetectiveResult == null
+                              ? null
+                              : server.hostDetectiveResult!
+                              ? 'Your target is Mafia.'
+                              : 'Your target is not Mafia.',
+                          onAction: (targetId) {
+                            final error = server.submitHostAction(targetId);
+                            setState(() => _error = error);
+                          },
                         ),
                       ],
                       const SizedBox(height: 16),

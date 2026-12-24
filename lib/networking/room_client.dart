@@ -24,6 +24,27 @@ class RoomClient {
   final _roleController = StreamController<PlayerRole>.broadcast();
   Stream<PlayerRole> get roleStream => _roleController.stream;
 
+  // Public night/day state (Sprint 6).
+  String phase = 'lobby';
+  String? nightStep;
+  int nightNumber = 0;
+  String announcement = '';
+  String? nightOutcome;
+  String? detectiveResult;
+  Map<String, String> mafiaChoices = const {};
+
+  bool get mustAct =>
+      phase == 'night' &&
+      ((nightStep == 'mafia' && role == PlayerRole.mafia) ||
+          (nightStep == 'doctor' && role == PlayerRole.doctor) ||
+          (nightStep == 'detective' && role == PlayerRole.detective));
+
+  void sendNightAction(String targetId) {
+    _socket?.write(
+      RoomProtocol.encode({'type': 'night_action', 'targetId': targetId}),
+    );
+  }
+
   Stream<List<RoomPlayer>> get playersStream => _playersController.stream;
   Stream<String> get statusStream => _statusController.stream;
   bool get isConnected => _socket != null;
@@ -74,7 +95,26 @@ class RoomClient {
                 players = RoomPlayer.listFromJson(message['players']);
                 config = GameConfig.fromJson(message['config']);
                 gameStarted = message['started'] == true;
+                phase = (message['phase'] as String?) ?? phase;
+                nightStep = message['nightStep'] as String?;
+                nightNumber =
+                    (message['nightNumber'] as num?)?.toInt() ?? nightNumber;
+                announcement =
+                    (message['announcement'] as String?) ?? announcement;
+                nightOutcome = message['nightOutcome'] as String?;
                 _playersController.add(players);
+              case 'mafia_choices':
+                mafiaChoices = (message['choices'] as Map? ?? const {}).map(
+                  (k, v) => MapEntry('$k', '$v'),
+                );
+                _playersController.add(players);
+              case 'detective_result':
+                detectiveResult = message['result'] as String?;
+                _playersController.add(players);
+              case 'action_error':
+                _statusController.add(
+                  (message['message'] as String?) ?? 'Action rejected.',
+                );
               case 'role':
                 role = PlayerRole.values.firstWhere(
                   (r) => r.name == message['role'],

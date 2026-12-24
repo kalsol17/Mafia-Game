@@ -7,6 +7,7 @@ import '../networking/room_client.dart';
 import '../networking/room_protocol.dart';
 import 'widgets/lobby_widgets.dart';
 import 'widgets/menu_button.dart';
+import 'widgets/night_panel.dart';
 import 'widgets/role_card.dart';
 import 'widgets/room_widgets.dart';
 import 'widgets/vintage_frame.dart';
@@ -277,11 +278,25 @@ class _JoinRoomScreenState extends State<JoinRoomScreen> {
                         ),
                         const SizedBox(height: 12),
                         Text(
-                          'Night phase arrives in Sprint 6.',
+                          'Follow the night announcements below.',
                           style: textTheme.bodySmall?.copyWith(
                             color: AppColors.white.withValues(alpha: 0.6),
                           ),
                           textAlign: TextAlign.center,
+                        ),
+                      ],
+                      if (client.gameStarted) ...[
+                        const SizedBox(height: 16),
+                        NightPanel(
+                          announcement: client.announcement,
+                          mustAct: client.mustAct,
+                          myRole: client.role,
+                          players: _players,
+                          myPlayerId: client.playerId,
+                          isDay: client.phase == 'day',
+                          mafiaChoices: client.mafiaChoices,
+                          detectiveResult: client.detectiveResult,
+                          onAction: client.sendNightAction,
                         ),
                       ],
                       const SizedBox(height: 12),

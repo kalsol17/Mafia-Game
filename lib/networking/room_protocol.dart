@@ -50,18 +50,21 @@ class RoomPlayer {
     required this.name,
     required this.isHost,
     this.isReady = false,
+    this.isAlive = true,
   });
 
   final String id;
   final String name;
   final bool isHost;
   final bool isReady;
+  final bool isAlive;
 
-  RoomPlayer copyWith({bool? isReady}) => RoomPlayer(
+  RoomPlayer copyWith({bool? isReady, bool? isAlive}) => RoomPlayer(
     id: id,
     name: name,
     isHost: isHost,
     isReady: isReady ?? this.isReady,
+    isAlive: isAlive ?? this.isAlive,
   );
 
   Map<String, Object?> toJson() => {
@@ -69,6 +72,7 @@ class RoomPlayer {
     'name': name,
     'isHost': isHost,
     'isReady': isReady,
+    'isAlive': isAlive,
   };
 
   static RoomPlayer? fromJson(Object? value) {
@@ -81,6 +85,7 @@ class RoomPlayer {
       name: name,
       isHost: value['isHost'] == true,
       isReady: value['isReady'] == true,
+      isAlive: value['isAlive'] != false,
     );
   }
 
