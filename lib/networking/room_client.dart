@@ -1,14 +1,37 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import '../domain/game_config.dart';
 import '../domain/player_role.dart';
 import 'room_protocol.dart';
 
-/// Client-side connection to a host room (Sprint 3).
+/// Client-side connection to a host room, with automatic reconnection
+/// (Sprint 9): a persistent token lets the host restore this player's
+/// seat, role, and private state after a disconnect.
 class RoomClient {
+  RoomClient({String? token}) : token = token ?? _generateToken();
+
+  static String _generateToken() {
+    final random = Random.secure();
+    return List.generate(
+      24,
+      (_) => random.nextInt(16).toRadixString(16),
+    ).join();
+  }
+
+  /// Persistent identity for reconnection. Never shown to other players.
+  final String token;
+
   Socket? _socket;
+  bool _intentionalDisconnect = false;
+  bool _reconnecting = false;
+  bool get isReconnecting => _reconnecting;
+  String? _hostAddress;
+  String? _roomCode;
+  String? _name;
+  int _port = RoomProtocol.tcpPort;
   final _playersController = StreamController<List<RoomPlayer>>.broadcast();
   final _statusController = StreamController<String>.broadcast();
 
@@ -86,6 +109,11 @@ class RoomClient {
     required String name,
     int port = RoomProtocol.tcpPort,
   }) async {
+    _hostAddress = hostAddress;
+    _roomCode = roomCode;
+    _name = name;
+    _port = port;
+    _intentionalDisconnect = false;
     final Socket socket;
     try {
       socket = await Socket.connect(
@@ -195,14 +223,14 @@ class RoomClient {
             }
           },
           onDone: () {
+            _socket = null;
             if (!welcome.isCompleted) {
               welcome.completeError(
                 const RoomJoinException('The host closed the connection.'),
               );
-            } else {
-              _statusController.add('Disconnected from the host.');
+            } else if (!_intentionalDisconnect) {
+              _scheduleReconnect();
             }
-            _socket = null;
           },
           onError: (_) {
             if (!welcome.isCompleted) {
@@ -220,6 +248,7 @@ class RoomClient {
         'type': 'join',
         'name': name.trim(),
         'roomCode': RoomProtocol.normalizeRoomCode(roomCode),
+        'token': token,
       }),
     );
 
@@ -240,7 +269,37 @@ class RoomClient {
     _socket?.write(RoomProtocol.encode({'type': 'ready', 'isReady': isReady}));
   }
 
+  Future<void> _scheduleReconnect() async {
+    if (_reconnecting || _hostAddress == null) return;
+    _reconnecting = true;
+    _statusController.add('Connection lost. Reconnecting…');
+    for (var attempt = 0; attempt < 15; attempt++) {
+      await Future<void>.delayed(const Duration(seconds: 2));
+      if (_intentionalDisconnect) break;
+      try {
+        await join(
+          hostAddress: _hostAddress!,
+          roomCode: _roomCode!,
+          name: _name!,
+          port: _port,
+        );
+        _statusController.add('Reconnected.');
+        _playersController.add(players);
+        break;
+      } catch (_) {
+        _statusController.add('Still reconnecting…');
+      }
+    }
+    _reconnecting = false;
+  }
+
+  /// Simulates a dropped connection (used in tests).
+  void simulateDrop() {
+    _socket?.destroy();
+  }
+
   Future<void> disconnect() async {
+    _intentionalDisconnect = true;
     _socket?.destroy();
     _socket = null;
   }

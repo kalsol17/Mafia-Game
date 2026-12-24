@@ -30,6 +30,11 @@ class HostRoomServer {
   RawDatagramSocket? _discovery;
   final _playersController = StreamController<List<RoomPlayer>>.broadcast();
   final Map<Socket, RoomPlayer> _clients = {};
+  // Sprint 9: seats retained for disconnected players mid-game,
+  // keyed by their reconnect token.
+  final Map<String, RoomPlayer> _retainedByToken = {};
+  final Map<String, String> _tokenByPlayerId = {};
+  final Map<String, String> _detectiveResultByPlayerId = {};
   late RoomPlayer _host = RoomPlayer(id: 'host', name: hostName, isHost: true);
 
   GameConfig _config = const GameConfig();
@@ -262,6 +267,8 @@ class HostRoomServer {
     _voteOutcomeText = null;
     _dayResolved = false;
     _votingOpen = false;
+    _retainedByToken.clear();
+    _detectiveResultByPlayerId.clear();
     _host = _host.copyWith(isAlive: true, isReady: false);
     for (final entry in _clients.entries) {
       _clients[entry.key] = entry.value.copyWith(isAlive: true, isReady: false);
@@ -466,6 +473,7 @@ class HostRoomServer {
         final resultText = outcome.detectiveTargetIsMafia!
             ? '${_nameOf(_detectiveTarget!)} is Mafia.'
             : '${_nameOf(_detectiveTarget!)} is not Mafia.';
+        _detectiveResultByPlayerId[detective.id] = resultText;
         if (detective.id == 'host') {
           _hostDetectiveResult = outcome.detectiveTargetIsMafia;
         } else {
@@ -513,7 +521,11 @@ class HostRoomServer {
   int get port => _server?.port ?? RoomProtocol.tcpPort;
   bool get isRunning => _server != null;
 
-  List<RoomPlayer> get players => [_host, ..._clients.values];
+  List<RoomPlayer> get players => [
+    _host,
+    ..._clients.values,
+    ..._retainedByToken.values,
+  ];
   Stream<List<RoomPlayer>> get playersStream => _playersController.stream;
 
   Future<void> start({int port = RoomProtocol.tcpPort}) async {
@@ -623,6 +635,46 @@ class HostRoomServer {
       reject('Expected a join request.');
       return null;
     }
+    final token = (message['token'] as String?) ?? '';
+    if (token.isNotEmpty && _retainedByToken.containsKey(token)) {
+      // Reconnection: restore the player's seat and private state.
+      final retained = _retainedByToken.remove(token)!;
+      final player = retained.copyWith(isConnected: true);
+      _clients[socket] = player;
+      socket.write(
+        RoomProtocol.encode({
+          'type': 'welcome',
+          'roomName': roomName,
+          'playerId': player.id,
+          'players': players.map((p) => p.toJson()).toList(),
+          'config': _config.toJson(),
+        }),
+      );
+      final role = _roles[player.id];
+      if (role != null) {
+        socket.write(
+          RoomProtocol.encode({
+            'type': 'role',
+            'role': role.name,
+            'teammates': _teammatesFor(player.id),
+          }),
+        );
+      }
+      final detectiveResult = _detectiveResultByPlayerId[player.id];
+      if (detectiveResult != null) {
+        socket.write(
+          RoomProtocol.encode({
+            'type': 'detective_result',
+            'result': detectiveResult,
+          }),
+        );
+      }
+      _broadcastLobby();
+      if (role == PlayerRole.mafia && _mafiaChoices.isNotEmpty) {
+        _sendMafiaChoices();
+      }
+      return player;
+    }
     if (_started) {
       reject('This game has already started.');
       return null;
@@ -654,6 +706,7 @@ class HostRoomServer {
       isHost: false,
     );
     _clients[socket] = player;
+    if (token.isNotEmpty) _tokenByPlayerId[player.id] = token;
     socket.write(
       RoomProtocol.encode({
         'type': 'welcome',
@@ -668,7 +721,13 @@ class HostRoomServer {
   }
 
   void _removeClient(Socket socket) {
-    if (_clients.remove(socket) != null && !_stopping) {
+    final player = _clients.remove(socket);
+    if (player != null && !_stopping) {
+      final token = _tokenByPlayerId[player.id];
+      if (_started && token != null) {
+        // Keep the seat so the player can reconnect mid-game.
+        _retainedByToken[token] = player.copyWith(isConnected: false);
+      }
       _broadcastLobby();
     }
     socket.destroy();
